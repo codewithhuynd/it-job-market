@@ -8,5 +8,4 @@ venv/
 data/jobs.db
 data/processed/*
 !data/processed/.gitkeep
-data/raw/api/
 data/raw/vietjobs_hf/
