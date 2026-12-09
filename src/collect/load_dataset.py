@@ -1,9 +1,10 @@
 
 import hashlib
+import json
 from pathlib import Path
 
 import pandas as pd
-
+from src.collect.api_client import API_SAVE_DIR, parse_jobicy, parse_remotive
 from src.config import RAW_DIR, USD_TO_VND
 
 IT_JOB_POSTING_CSV = RAW_DIR / "it_job_posting.csv"
@@ -168,8 +169,34 @@ def download_vietjobs(repo_id="dinhieufam/VietJobs"):
     return VIETJOBS_FULL_CSV
 
 
+
+API_PARSERS = {"jobicy": parse_jobicy, "remotive": parse_remotive}
+
+
+def load_api_saved(source, folder=API_SAVE_DIR):
+    
+    parse = API_PARSERS[source]
+    tables = []
+    for file in sorted(Path(folder).glob(f"{source}_*.json")):
+        with open(file, encoding="utf-8") as f:
+            tables.append(parse(json.load(f)))
+
+    columns = ["external_id", "title", "company", "location_raw", "description", "salary_raw",
+               "salary_min", "salary_max", "experience_raw", "category_raw", "extra_skills",
+               "url", "posted_date", "source"]
+    if len(tables) == 0:
+        return pd.DataFrame(columns=columns)     
+    result = pd.concat(tables, ignore_index=True)
+    result = result.drop_duplicates(subset=["external_id"])  
+    return result
+
+
+
 FILE_SOURCES = {
     "it_job_posting": load_it_job_posting,
     "jobscraper": load_jobscraper,
     "vietjobs": load_vietjobs,
+    
+    "jobicy": lambda: load_api_saved("jobicy"),
+    "remotive": lambda: load_api_saved("remotive"),
 }

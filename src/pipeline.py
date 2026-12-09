@@ -122,7 +122,9 @@ def main():
         print("Đang tải VietJobs từ HuggingFace ...")
         print("Đã lưu:", download_vietjobs())
 
-    build_database(reset=args.reset)
+    need_build = args.reset or args.download_vietjobs or not args.api or not DB_PATH.exists()
+    if need_build:
+        build_database(reset=args.reset)
 
     if args.api:
         for report in fetch_api(args.tag):

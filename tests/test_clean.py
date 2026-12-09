@@ -93,6 +93,9 @@ def test_is_it_job():
     assert not is_it_job("Sales Engineer (Equipment)")
     assert not is_it_job("Kỹ sư lập trình CAM")              
     assert is_it_job("Chuyên viên", category="Information Technology")
+    assert is_it_job("Senior Product Engineer", category="Software Engineering")
+    assert is_it_job("Senior Engineer I", category="Software Development")
+    assert not is_it_job("Maps Relevance Rater - Japanese", category="QA & Testing")
 
 
 def test_clean_jobs_removes_duplicates_and_non_it():
