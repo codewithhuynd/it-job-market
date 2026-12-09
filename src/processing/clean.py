@@ -277,7 +277,7 @@ IT_WORDS = (r"developer|lap trinh|software|phan mem|backend|back end|frontend|fr
             r"solution architect|tech lead|scrum master|product owner|ky su phan mem")
 
 NOT_IT_WORDS = (r"\bsales\b|kinh doanh|marketing|ke toan|nhan su|\bhr\b|content|photographer|"
-                r"thiet ke do hoa|graphic|giao vien|teacher|tuyen dung|recruit|\bseo\b")
+                r"thiet ke do hoa|graphic design|giao vien|teacher|tuyen dung|recruit|\bseo\b")
 
 MACHINE_WORDS = r"\bcam\b|\bcnc\b|\bplc\b|co khi"
 
@@ -292,7 +292,8 @@ def is_it_job(title, category=None):
         return False
     
     cat = norm_key(category)
-    if cat != "" and re.search(r"cong nghe|information technology|phan mem|\bit\b|cntt|ky thuat so", cat):
+    if cat != "" and re.search(r"cong nghe|information technology|phan mem|\bit\b|cntt|ky thuat so|"
+                               r"software engineering|software development", cat):
         return True
     
     return re.search(IT_WORDS, key) is not None

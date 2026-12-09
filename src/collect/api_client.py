@@ -1,4 +1,5 @@
 
+import html
 import json
 import re
 from datetime import datetime
@@ -14,18 +15,20 @@ API_SAVE_DIR = RAW_DIR / "api"
 HEADERS = {"User-Agent": "it-job-market-student-project/1.0"}
 
 
-def remove_html(html):
-    if html is None:
+def remove_html(text):
+    if text is None:
         return ""
-    text = re.sub(r"<[^>]+>", " ", html)
-    return text.replace("&nbsp;", " ").strip()
+    text = re.sub(r"<[^>]+>", " ", text)       
+    text = html.unescape(text)                 
+    text = re.sub(r"\s+", " ", text)           
+    return text.strip()
 
 
 def save_json(name, data):
     API_SAVE_DIR.mkdir(parents=True, exist_ok=True)
     time_text = datetime.now().strftime("%Y%m%d_%H%M%S")
     with open(API_SAVE_DIR / f"{name}_{time_text}.json", "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False)
+        json.dump(data, f, ensure_ascii=False, indent=2)
 
 
 
@@ -102,7 +105,7 @@ def parse_remotive(data):
 
 
 def fetch_remotive(search="", limit=100):
-    params = {"category": "software-dev", "limit": limit}
+    params = {"limit": limit}
     if search:
         params["search"] = search
     response = requests.get(REMOTIVE_URL, params=params, headers=HEADERS, timeout=30)
