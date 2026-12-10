@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Báo cáo thị trường việc làm CNTT</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 900px; margin: 30px auto; color: #222; line-height: 1.5; }
+  h1 { margin-bottom: 4px; }
+  .sub { color: #666; margin-top: 0; }
+  .cards { display: flex; gap: 12px; margin: 20px 0; }
+  .card { flex: 1; border: 1px solid #ddd; border-radius: 8px; padding: 12px; }
+  .card .num { font-size: 24px; font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 24px; }
+  th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; }
+  th { background: #f3f3f3; }
+  td.n { text-align: right; }
+  .two { display: flex; gap: 24px; }
+  .two > div { flex: 1; }
+</style>
+</head>
+<body>
+<h1>Báo cáo thị trường việc làm CNTT</h1>
+<p class="sub">Thị trường: {{ market }} · Tạo lúc {{ created }}</p>
+
+<div class="cards">
+  <div class="card">Số tin<div class="num">{{ "{:,}".format(overview.n_jobs).replace(",", ".") }}</div></div>
+  <div class="card">Số công ty<div class="num">{{ "{:,}".format(overview.n_companies).replace(",", ".") }}</div></div>
+  <div class="card">Lương trung vị<div class="num">
+    {% if overview.median_salary is not none %}{{ overview.median_salary }} triệu{% else %}–{% endif %}</div></div>
+  <div class="card">Tin có lương<div class="num">{{ overview.pct_with_salary }}%</div></div>
+</div>
+<p>Lương tính bằng triệu VND/tháng, là trung bình của mức thấp và mức cao trong tin.</p>
+
+<div class="two">
+<div>
+<h2>Số tin theo vị trí</h2>
+<table><tr><th>Vị trí</th><th>Số tin</th></tr>
+{% for r in roles %}<tr><td>{{ r.role }}</td><td class="n">{{ r.so_tin }}</td></tr>{% endfor %}
+</table>
+</div>
+<div>
+<h2>Số tin theo thành phố</h2>
+<table><tr><th>Thành phố</th><th>Số tin</th></tr>
+{% for r in cities %}<tr><td>{{ r.city }}</td><td class="n">{{ r.so_tin }}</td></tr>{% endfor %}
+</table>
+</div>
+</div>
+
+<h2>Top 20 kỹ năng được yêu cầu</h2>
+<table><tr><th>#</th><th>Kỹ năng</th><th>Số tin</th><th>% số tin</th></tr>
+{% for r in top_skills %}<tr><td>{{ loop.index }}</td><td>{{ r.skill }}</td><td class="n">{{ r.so_tin }}</td><td class="n">{{ r.phan_tram }}%</td></tr>{% endfor %}
+</table>
+
+<div class="two">
+<div>
+<h2>Lương trung vị theo cấp bậc</h2>
+<table><tr><th>Cấp bậc</th><th>Lương (triệu)</th><th>Số tin có lương</th></tr>
+{% for r in salary_levels %}<tr><td>{{ r.level }}</td><td class="n">{{ "%.1f"|format(r.luong_trung_vi) }}</td><td class="n">{{ r.so_tin }}</td></tr>{% endfor %}
+</table>
+</div>
+<div>
+<h2>Kỹ năng lương cao nhất</h2>
+<table><tr><th>Kỹ năng</th><th>Lương (triệu)</th><th>Số tin có lương</th></tr>
+{% for r in salary_skills %}<tr><td>{{ r.skill }}</td><td class="n">{{ "%.1f"|format(r.luong_trung_vi) }}</td><td class="n">{{ r.so_tin }}</td></tr>{% endfor %}
+</table>
+</div>
+</div>
+<p class="sub">Nguồn: dữ liệu tin tuyển dụng của nhóm, xử lý bằng Python (pandas, NumPy).</p>
+</body>
+</html>
