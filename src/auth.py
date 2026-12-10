@@ -1,5 +1,5 @@
 import os
-
+import pandas as pd
 import bcrypt
 
 
@@ -41,3 +41,21 @@ def ensure_default_users(conn):
     user_password = os.environ.get("USER_PASSWORD", "user123")
     create_user(conn, "admin", admin_password, "admin", "Quản trị viên")
     create_user(conn, "user", user_password, "user", "Người dùng demo")
+
+def list_users(conn):
+    sql = "SELECT id, username, full_name, role, created_at FROM users ORDER BY id"
+    return pd.read_sql_query(sql, conn)
+
+
+def delete_user(conn, user_id, current_user_id=None):
+    if user_id == current_user_id:
+        raise ValueError("Không thể xóa tài khoản đang đăng nhập")
+    row = conn.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        raise ValueError("Không tìm thấy tài khoản")
+    if row["role"] == "admin":
+        n_admin = conn.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'").fetchone()[0]
+        if n_admin <= 1:
+            raise ValueError("Không thể xóa admin cuối cùng")
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn.commit()
