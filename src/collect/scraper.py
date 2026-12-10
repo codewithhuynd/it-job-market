@@ -87,6 +87,7 @@ def parse_job_posting_html(html, url=""):
 
 
 def scrape_job_pages(urls, delay=2.0):
+    results = [] 
     for url in urls:
         if not allowed_by_robots(url):
             print("[bỏ qua] robots.txt không cho phép:", url)
