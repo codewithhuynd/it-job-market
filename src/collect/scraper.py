@@ -1,25 +1,47 @@
 
 import json
+import re
 import time
+from datetime import date, datetime
+from pathlib import Path
 from urllib import robotparser
 from urllib.parse import urlparse
 
+import pandas as pd
 import requests
 from bs4 import BeautifulSoup
 
+from src.config import RAW_DIR
+
 HEADERS = {"User-Agent": "it-job-market-student-project/1.0"}
+SCRAPE_SAVE_DIR = RAW_DIR / "scrape"
+
+
+SITES = {
+    "itviec": {"sitemap": "https://itviec.com/twinnings_jobs_desc_vn.xml", "it_site": True},
+    "topdev": {"sitemap": "https://topdev.vn/sitemap-jobs.xml", "it_site": False},
+}
+
+_robots_cache = {}
 
 
 def allowed_by_robots(url):
     parts = urlparse(url)
-    robots_url = parts.scheme + "://" + parts.netloc + "/robots.txt"
-    rp = robotparser.RobotFileParser()
-    rp.set_url(robots_url)
-    try:
-        rp.read()
-    except OSError:
-        return False                    
-    return rp.can_fetch(HEADERS["User-Agent"], url)
+    host = parts.scheme + "://" + parts.netloc
+    if host not in _robots_cache:
+        try:
+            response = requests.get(host + "/robots.txt", headers=HEADERS, timeout=15)
+        except requests.RequestException:
+            return False                          
+        rp = robotparser.RobotFileParser()
+        if response.status_code in (401, 403):
+            rp.disallow_all = True               
+        elif response.status_code >= 400:
+            rp.allow_all = True                  
+        else:
+            rp.parse(response.text.splitlines())
+        _robots_cache[host] = rp
+    return _robots_cache[host].can_fetch(HEADERS["User-Agent"], url)
 
 
 def find_job_posting(data):
@@ -42,12 +64,11 @@ def parse_job_posting_html(html, url=""):
         try:
             data = json.loads(tag.string or "")
         except json.JSONDecodeError:
-            continue                    
+            continue
         job = find_job_posting(data)
         if job is None:
             continue
 
-       
         company = None
         if isinstance(job.get("hiringOrganization"), dict):
             company = job["hiringOrganization"].get("name")
@@ -59,18 +80,24 @@ def parse_job_posting_html(html, url=""):
             place = place[0]
         if isinstance(place, dict) and isinstance(place.get("address"), dict):
             address = place["address"]
-            location = address.get("addressLocality") or address.get("addressRegion")
+            parts = [address.get("addressLocality"), address.get("addressRegion")]
+            location = ", ".join(p for p in parts if p) or None
 
         
         salary_raw = None
         salary = job.get("baseSalary")
         if isinstance(salary, dict) and isinstance(salary.get("value"), dict):
             value = salary["value"]
-            if value.get("minValue") or value.get("maxValue"):
-                salary_raw = f"{value.get('minValue', '')} - {value.get('maxValue', '')} {salary.get('currency', '')}"
+            low, high = value.get("minValue"), value.get("maxValue")
+            if low is None and high is None and isinstance(value.get("value"), (int, float)):
+                low = high = value["value"]
+            if low or high:
+                salary_raw = f"{low or ''} - {high or ''} {salary.get('currency', '')}"
 
-        
         description = BeautifulSoup(job.get("description") or "", "html.parser").get_text(" ", strip=True)
+        skills = job.get("skills")
+        if isinstance(skills, list):
+            skills = ", ".join(str(s) for s in skills)
 
         return {
             "external_id": "scrape:" + url,
@@ -79,26 +106,105 @@ def parse_job_posting_html(html, url=""):
             "location_raw": location,
             "description": description,
             "salary_raw": salary_raw,
+            "category_raw": job.get("industry"),
+            "extra_skills": skills,
             "posted_date": (job.get("datePosted") or "")[:10] or None,
+            "valid_through": (job.get("validThrough") or "")[:10] or None,
             "url": url,
             "source": "scrape",
         }
     return None
 
 
-def scrape_job_pages(urls, delay=2.0):
-    results = [] 
-    for url in urls:
+def fetch_html(url):
+    return requests.get(url, headers=HEADERS, timeout=30).text
+
+
+def scrape_job_pages(urls, delay=2.0, on_progress=None):
+    results = []
+    for i, url in enumerate(urls, start=1):
         if not allowed_by_robots(url):
             print("[bỏ qua] robots.txt không cho phép:", url)
             continue
         try:
-            html = requests.get(url, headers=HEADERS, timeout=30).text
+            html = fetch_html(url)
         except requests.RequestException as e:
             print("[lỗi]", url, e)
             continue
         job = parse_job_posting_html(html, url)
         if job is not None:
             results.append(job)
-        time.sleep(delay)               
+        if on_progress is not None:
+            on_progress(i, len(urls))
+        time.sleep(delay)                         
     return results
+
+
+def read_sitemap(url):
+    if not allowed_by_robots(url):
+        return []
+    response = requests.get(url, headers=HEADERS, timeout=30)
+    response.raise_for_status()
+    return re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", response.text)
+
+
+def page_number(url):
+    match = re.search(r"page_(\d+)", url)
+    return int(match.group(1)) if match else 0
+
+
+def get_job_urls(sitemap_url, limit=300, delay=2.0):
+    links = read_sitemap(sitemap_url)
+    children = [u for u in links if u.endswith(".xml")]
+    if len(children) == 0:
+        return links[:limit]
+
+    urls = []
+    seen = set()
+    for child in sorted(children, key=page_number):   
+        if len(urls) >= limit:
+            break
+        time.sleep(delay)
+        for u in read_sitemap(child):
+            if u not in seen:
+                seen.add(u)
+                urls.append(u)
+    return urls[:limit]
+
+
+def scrape_site(name, limit=300, skip_urls=(), delay=2.0, on_progress=None):
+    site = SITES[name]
+    urls = get_job_urls(site["sitemap"], limit=limit, delay=delay)
+    skip_urls = set(skip_urls)
+    new_urls = [u for u in urls if u not in skip_urls]
+    print(f"[{name}] sitemap có {len(urls)} link, {len(new_urls)} link chưa có trong CSDL")
+
+    today = date.today().isoformat()
+    jobs = []
+    for job in scrape_job_pages(new_urls, delay=delay, on_progress=on_progress):
+        if job["valid_through"] and job["valid_through"] < today:
+            continue                              
+        job["source"] = "scrape_" + name
+        if not site["it_site"]:
+            job["category_raw"] = None
+        jobs.append(job)
+    return jobs
+
+
+def save_scrape(name, jobs):
+    SCRAPE_SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    path = SCRAPE_SAVE_DIR / f"{name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(jobs, f, ensure_ascii=False, indent=2)
+    return path
+
+
+def load_scrape_saved(name, folder=SCRAPE_SAVE_DIR):
+    tables = []
+    for file in sorted(Path(folder).glob(f"{name}_*.json")):
+        with open(file, encoding="utf-8") as f:
+            tables.append(pd.DataFrame(json.load(f)))
+    if len(tables) == 0:
+        return pd.DataFrame(columns=["external_id", "title", "url", "source"])
+    result = pd.concat(tables, ignore_index=True)
+    return result.drop_duplicates(subset=["external_id"], keep="last")

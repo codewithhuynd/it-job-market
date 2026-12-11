@@ -5,7 +5,7 @@ venv/
 .env
 .streamlit/secrets.toml
 .pytest_cache/
-data/jobs.db
+data/*.db
 data/processed/*
 !data/processed/.gitkeep
 data/raw/vietjobs_hf/

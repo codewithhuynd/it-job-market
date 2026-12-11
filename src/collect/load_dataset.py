@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 from src.collect.api_client import API_SAVE_DIR, parse_jobicy, parse_remotive
+from src.collect.scraper import load_scrape_saved
 from src.config import RAW_DIR, USD_TO_VND
 
 IT_JOB_POSTING_CSV = RAW_DIR / "it_job_posting.csv"
@@ -199,4 +200,6 @@ FILE_SOURCES = {
     
     "jobicy": lambda: load_api_saved("jobicy"),
     "remotive": lambda: load_api_saved("remotive"),
+    "scrape_itviec": lambda: load_scrape_saved("itviec"),
+    "scrape_topdev": lambda: load_scrape_saved("topdev"),
 }

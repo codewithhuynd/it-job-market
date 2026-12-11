@@ -3,7 +3,9 @@ import argparse
 import json
 
 from src.auth import ensure_default_users
-from src.collect import api_client
+import pandas as pd
+
+from src.collect import api_client, scraper
 from src.collect.load_dataset import FILE_SOURCES, download_vietjobs
 from src.config import DB_PATH, PROCESSED_DIR
 from src.db.connection import get_conn, init_db
@@ -109,6 +111,34 @@ def fetch_api(tag=""):
     conn.close()
     return reports
 
+def fetch_scrape(limit=300, delay=2.0, on_progress=None):
+    conn = get_conn()
+    init_db(conn)
+    repo = JobRepository(conn)
+    known_urls = {row[0] for row in conn.execute("SELECT url FROM jobs WHERE url IS NOT NULL")}
+    reports = []
+
+    for name in scraper.SITES:
+        source = "scrape_" + name
+        try:
+            progress = None
+            if on_progress is not None:
+                progress = lambda done, total, name=name: on_progress(name, done, total)
+            # Bỏ qua link đã có trong CSDL và link đã tải ở các lần trước (kể cả tin không phải IT)
+            saved_urls = set(scraper.load_scrape_saved(name)["url"].dropna())
+            jobs = scraper.scrape_site(name, limit=limit, skip_urls=known_urls | saved_urls, delay=delay,
+                                       on_progress=progress)
+            if len(jobs) > 0:
+                scraper.save_scrape(name, jobs)
+            reports.append(process_and_store(conn, pd.DataFrame(jobs), source,
+                                             note=f"scrape {len(jobs)} trang tin"))
+        except Exception as e:
+            run_id = repo.start_run(source, "scrape")
+            repo.finish_run(run_id, status=f"error: {type(e).__name__}")
+            reports.append({"nguon": source, "loi": str(e)})
+
+    conn.close()
+    return reports
 
 def main():
     parser = argparse.ArgumentParser(description="Nạp dữ liệu việc làm CNTT vào SQLite")
@@ -116,18 +146,25 @@ def main():
     parser.add_argument("--download-vietjobs", action="store_true", help="tải bản đầy đủ VietJobs")
     parser.add_argument("--api", action="store_true", help="lấy thêm tin từ API Jobicy + Remotive")
     parser.add_argument("--tag", default="", help="từ khóa khi gọi API, ví dụ python")
+    parser.add_argument("--scrape", action="store_true", help="lấy tin mới từ ITviec + TopDev")
+    parser.add_argument("--limit", type=int, default=300, help="số link tin tối đa mỗi trang khi scrape")
     args = parser.parse_args()
 
     if args.download_vietjobs:
         print("Đang tải VietJobs từ HuggingFace ...")
         print("Đã lưu:", download_vietjobs())
 
-    need_build = args.reset or args.download_vietjobs or not args.api or not DB_PATH.exists()
+    only_fetch = args.api or args.scrape
+    need_build = args.reset or args.download_vietjobs or not only_fetch or not DB_PATH.exists()
     if need_build:
         build_database(reset=args.reset)
 
     if args.api:
         for report in fetch_api(args.tag):
+            print(report)
+    
+    if args.scrape:
+        for report in fetch_scrape(limit=args.limit):
             print(report)
 
 
