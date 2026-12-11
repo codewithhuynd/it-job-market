@@ -1,5 +1,33 @@
 [theme]
-primaryColor = "#1565C0"
+base = "light"
+primaryColor = "#2F4B6E"
+backgroundColor = "#F4F5F7"
+secondaryBackgroundColor = "#ECEEF1"
+textColor = "#1E2530"
+linkColor = "#2F4B6E"
+borderColor = "#D3D8DF"
+showWidgetBorder = true
+baseRadius = "0.2rem"
+font = "Be Vietnam Pro:https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap, sans-serif"
+baseFontSize = 19
+headingFontSizes = ["1.75rem", "1.3rem", "1.15rem"]
+headingFontWeights = [700, 600, 600]
+metricValueFontSize = "2rem"
+metricValueFontWeight = 600
+dataframeHeaderBackgroundColor = "#ECEEF1"
+chartCategoricalColors = ["#3D5A80", "#4A7C74", "#7A6A9A", "#B4883C", "#A65A4A", "#6B7785"]
+blueColor = "#3D5A80"
+greenColor = "#4A7C74"
+violetColor = "#7A6A9A"
+orangeColor = "#B4883C"
+redColor = "#A65A4A"
+
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+borderColor = "#D3D8DF"
+
+[client]
+toolbarMode = "viewer"
 
 [server]
 maxUploadSize = 20

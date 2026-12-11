@@ -34,7 +34,7 @@ with tab_api:
     ).fetchone()[0]
     st.info(f"Remotive chỉ cho gọi tối đa 4 lần/ngày. Hôm nay đã gọi {calls_today}/4 lần.")
     tag = st.text_input("Từ khóa (để trống = tất cả)", placeholder="python, data, java...")
-    if st.button("Lấy tin từ API", type="primary", disabled=calls_today >= 4):
+    if st.button("Lấy tin từ API", type="primary", icon=":material/cloud_download:", disabled=calls_today >= 4):
         with st.spinner("Đang gọi API..."):
             show_reports(fetch_api(tag=tag.strip()))
 
@@ -44,7 +44,7 @@ with tab_scrape:
     limit = st.number_input("Số link tin tối đa mỗi trang", min_value=5, max_value=500, value=30, step=5)
     st.caption(f"Ước tính tối đa khoảng {round(limit * 2 * 2.5 / 60)} phút "
                "(tin đã có trong CSDL sẽ được bỏ qua nên thường nhanh hơn).")
-    if st.button("Bắt đầu scrape", type="primary"):
+    if st.button("Bắt đầu scrape", type="primary", icon=":material/travel_explore:"):
         bars = {}
 
         def on_progress(name, done, total):
@@ -58,7 +58,7 @@ with tab_scrape:
 with tab_upload:
     st.write("Tải lên file CSV hoặc Excel chứa tin tuyển dụng. Bắt buộc có cột **title**; "
              "các cột khác (company, location_raw, salary_raw, description...) có thì càng tốt.")
-    st.download_button("Tải file mẫu (CSV)", template_csv(), file_name="mau_tin_tuyen_dung.csv",
+    st.download_button("Tải file mẫu (CSV)", template_csv(), icon=":material/download:", file_name="mau_tin_tuyen_dung.csv",
                        mime="text/csv")
     file = st.file_uploader("Chọn file", type=["csv", "xlsx"])
     if file is not None:
@@ -70,7 +70,7 @@ with tab_upload:
             st.write(f"File có **{len(df)}** dòng. Xem trước 5 dòng đầu:")
             st.dataframe(df.head(), width="stretch")
             it_only = st.checkbox("Chỉ giữ tin ngành CNTT", value=True)
-            if st.button("Nạp vào cơ sở dữ liệu", type="primary"):
+            if st.button("Nạp vào cơ sở dữ liệu", type="primary", icon=":material/upload:"):
                 try:
                     report = process_and_store(conn, df, "upload", note=f"file {file.name}", it_only=it_only)
                     show_reports([report])
