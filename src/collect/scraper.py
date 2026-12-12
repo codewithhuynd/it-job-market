@@ -117,32 +117,48 @@ def parse_job_posting_html(html, url=""):
 
 
 def fetch_html(url):
-    return requests.get(url, headers=HEADERS, timeout=30).text
+    response = requests.get(url, headers=HEADERS, timeout=30)
+    # Trang bị chặn (403, 429...) vẫn trả về HTML, nên phải kiểm tra mã lỗi, nếu không sẽ "thành công" mà không có tin nào
+    response.raise_for_status()
+    return response.text
 
 
-def scrape_job_pages(urls, delay=2.0, on_progress=None):
+def new_stats():
+    return {"so_link_sitemap": 0, "so_link_moi": 0, "robots_chan": 0, "loi_tai_trang": 0,
+            "khong_co_jobposting": 0, "het_han": 0, "loi_mau": ""}
+
+
+def scrape_job_pages(urls, delay=2.0, on_progress=None, stats=None):
+    if stats is None:
+        stats = new_stats()
     results = []
     for i, url in enumerate(urls, start=1):
         if not allowed_by_robots(url):
             print("[bỏ qua] robots.txt không cho phép:", url)
-            continue
-        try:
-            html = fetch_html(url)
-        except requests.RequestException as e:
-            print("[lỗi]", url, e)
-            continue
-        job = parse_job_posting_html(html, url)
-        if job is not None:
-            results.append(job)
+            stats["robots_chan"] += 1
+        else:
+            try:
+                html = fetch_html(url)
+            except requests.RequestException as e:
+                print("[lỗi]", url, e)
+                stats["loi_tai_trang"] += 1
+                stats["loi_mau"] = stats["loi_mau"] or str(e)[:200]
+            else:
+                job = parse_job_posting_html(html, url)
+                if job is None:
+                    stats["khong_co_jobposting"] += 1
+                else:
+                    results.append(job)
+            time.sleep(delay)
+        # Cập nhật tiến trình cho mọi link, kể cả link lỗi, để thanh tiến trình luôn chạy tới cuối
         if on_progress is not None:
             on_progress(i, len(urls))
-        time.sleep(delay)                         
     return results
 
 
 def read_sitemap(url):
     if not allowed_by_robots(url):
-        return []
+        raise PermissionError(f"robots.txt không cho phép (hoặc không tải được robots.txt) cho {url}")
     response = requests.get(url, headers=HEADERS, timeout=30)
     response.raise_for_status()
     return re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", response.text)
@@ -153,36 +169,57 @@ def page_number(url):
     return int(match.group(1)) if match else 0
 
 
-def get_job_urls(sitemap_url, limit=300, delay=2.0):
+def get_job_urls(sitemap_url, limit=300, delay=2.0, skip_urls=(), stats=None):
+    """Lấy tối đa `limit` link tin CHƯA có trong skip_urls (link đã có không tính vào giới hạn)."""
+    skip_urls = set(skip_urls)
     links = read_sitemap(sitemap_url)
     children = [u for u in links if u.endswith(".xml")]
-    if len(children) == 0:
-        return links[:limit]
 
     urls = []
     seen = set()
-    for child in sorted(children, key=page_number):   
-        if len(urls) >= limit:
-            break
-        time.sleep(delay)
-        for u in read_sitemap(child):
-            if u not in seen:
-                seen.add(u)
+    n_total = 0
+
+    def add(page_links):
+        nonlocal n_total
+        for u in page_links:
+            if u in seen:
+                continue
+            seen.add(u)
+            n_total += 1
+            if u not in skip_urls and len(urls) < limit:
                 urls.append(u)
-    return urls[:limit]
+
+    if len(children) == 0:
+        add(links)
+    else:
+        for child in sorted(children, key=page_number):
+            if len(urls) >= limit:
+                break
+            time.sleep(delay)
+            add(read_sitemap(child))
+
+    if stats is not None:
+        stats["so_link_sitemap"] = n_total
+        stats["so_link_moi"] = len(urls)
+    return urls
 
 
-def scrape_site(name, limit=300, skip_urls=(), delay=2.0, on_progress=None):
+def scrape_site(name, limit=300, skip_urls=(), delay=2.0, on_progress=None, stats=None):
+    if stats is None:
+        stats = new_stats()
     site = SITES[name]
-    urls = get_job_urls(site["sitemap"], limit=limit, delay=delay)
     skip_urls = set(skip_urls)
-    new_urls = [u for u in urls if u not in skip_urls]
-    print(f"[{name}] sitemap có {len(urls)} link, {len(new_urls)} link chưa có trong CSDL")
+    new_urls = get_job_urls(site["sitemap"], limit=limit, delay=delay, skip_urls=skip_urls, stats=stats)
+    new_urls = [u for u in new_urls if u not in skip_urls]
+    print(f"[{name}] đã đọc {stats['so_link_sitemap']} link trong sitemap, {len(new_urls)} link chưa có trong CSDL")
+    if on_progress is not None:
+        on_progress(0, len(new_urls))
 
     today = date.today().isoformat()
     jobs = []
-    for job in scrape_job_pages(new_urls, delay=delay, on_progress=on_progress):
+    for job in scrape_job_pages(new_urls, delay=delay, on_progress=on_progress, stats=stats):
         if job["valid_through"] and job["valid_through"] < today:
+            stats["het_han"] += 1
             continue                              
         job["source"] = "scrape_" + name
         if not site["it_site"]:

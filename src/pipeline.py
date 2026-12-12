@@ -126,12 +126,17 @@ def fetch_scrape(limit=300, delay=2.0, on_progress=None):
                 progress = lambda done, total, name=name: on_progress(name, done, total)
             # Bỏ qua link đã có trong CSDL và link đã tải ở các lần trước (kể cả tin không phải IT)
             saved_urls = set(scraper.load_scrape_saved(name)["url"].dropna())
+            stats = scraper.new_stats()
             jobs = scraper.scrape_site(name, limit=limit, skip_urls=known_urls | saved_urls, delay=delay,
-                                       on_progress=progress)
+                                       on_progress=progress, stats=stats)
             if len(jobs) > 0:
                 scraper.save_scrape(name, jobs)
-            reports.append(process_and_store(conn, pd.DataFrame(jobs), source,
-                                             note=f"scrape {len(jobs)} trang tin"))
+            note = (f"scrape {stats['so_link_moi']} link mới, lấy được {len(jobs)} tin; "
+                    f"lỗi tải {stats['loi_tai_trang']}, không đọc được {stats['khong_co_jobposting']}, "
+                    f"robots chặn {stats['robots_chan']}, hết hạn {stats['het_han']}")
+            report = process_and_store(conn, pd.DataFrame(jobs), source, note=note)
+            report.update(stats)
+            reports.append(report)
         except Exception as e:
             run_id = repo.start_run(source, "scrape")
             repo.finish_run(run_id, status=f"error: {type(e).__name__}")
