@@ -13,13 +13,38 @@ st.title("Cập nhật dữ liệu")
 st.caption(f"Hiện có {repo.counts()['jobs']:,} tin trong cơ sở dữ liệu".replace(",", "."))
 
 
+def scrape_detail(report):
+    if "so_link_moi" not in report:
+        return ""
+    parts = [f"đọc {report['so_link_sitemap']} link trong sitemap, {report['so_link_moi']} link chưa có"]
+    for key, label in [("loi_tai_trang", "lỗi tải trang"), ("khong_co_jobposting", "trang không có dữ liệu tin"),
+                       ("robots_chan", "bị robots.txt chặn"), ("het_han", "tin đã hết hạn")]:
+        if report.get(key):
+            parts.append(f"{report[key]} {label}")
+    return " – " + ", ".join(parts)
+
+
 def show_reports(reports):
     for report in reports:
         if "loi" in report:
             st.error(f"{report['nguon']}: lỗi – {report['loi']}")
+            continue
+        text = (f"{report['nguon']}: {report['so_tin_moi']} tin mới, {report['so_tin_da_co']} tin đã có"
+                + scrape_detail(report))
+        if report["so_tin_moi"] > 0:
+            st.success(text)
         else:
-            st.success(f"{report['nguon']}: {report['so_tin_moi']} tin mới, "
-                       f"{report['so_tin_da_co']} tin đã có")
+            st.warning(text)
+            if report.get("so_link_moi", 1) == 0:
+                st.caption("Không có link tin mới: tất cả tin trong sitemap đã có trong CSDL.")
+            elif report.get("loi_tai_trang"):
+                st.caption("Trang web từ chối yêu cầu (thường do chặn bot hoặc chặn IP máy chủ). "
+                           f"Ví dụ lỗi: {report.get('loi_mau', '')}")
+            elif report.get("khong_co_jobposting"):
+                st.caption("Trang tải được nhưng không có dữ liệu JSON-LD JobPosting "
+                           "(có thể là trang chặn bot hoặc trang web đã đổi cấu trúc).")
+            elif report.get("so_dong_ban_dau", 0) > 0:
+                st.caption("Các tin lấy về bị loại khi làm sạch hoặc trùng tin đã có – xem chi tiết bên dưới.")
     with st.expander("Chi tiết làm sạch"):
         st.dataframe(pd.DataFrame(reports), width="stretch")
 
@@ -42,18 +67,23 @@ with tab_scrape:
     st.write("Lấy tin **mới** đăng trên ITviec và TopDev: đọc sitemap, mở từng trang tin và lấy dữ liệu "
              "JSON-LD. Có kiểm tra robots.txt và nghỉ 2 giây giữa mỗi trang, nên khá chậm.")
     limit = st.number_input("Số link tin tối đa mỗi trang", min_value=5, max_value=500, value=30, step=5)
-    st.caption(f"Ước tính tối đa khoảng {round(limit * 2 * 2.5 / 60)} phút "
-               "(tin đã có trong CSDL sẽ được bỏ qua nên thường nhanh hơn).")
+    st.caption(f"Chỉ tính link tin chưa có trong CSDL. Ước tính tối đa khoảng {round(limit * 2 * 2.5 / 60)} phút "
+               "(thường nhanh hơn vì trang web không có nhiều tin mới đến vậy).")
     if st.button("Bắt đầu scrape", type="primary", icon=":material/travel_explore:"):
         bars = {}
 
         def on_progress(name, done, total):
             if name not in bars:
                 bars[name] = st.progress(0.0)
-            bars[name].progress(done / total, text=f"{name}: {done}/{total} trang")
+            if total == 0:
+                bars[name].progress(1.0, text=f"{name}: không có link tin mới")
+            else:
+                bars[name].progress(done / total, text=f"{name}: {done}/{total} trang")
 
-        with st.spinner("Đang scrape, vui lòng không đóng trang..."):
-            show_reports(fetch_scrape(limit=int(limit), on_progress=on_progress))
+        with st.spinner("Đang đọc sitemap và scrape, vui lòng không đóng trang..."):
+            st.session_state["scrape_reports"] = fetch_scrape(limit=int(limit), on_progress=on_progress)
+    if "scrape_reports" in st.session_state:
+        show_reports(st.session_state["scrape_reports"])
 
 with tab_upload:
     st.write("Tải lên file CSV hoặc Excel chứa tin tuyển dụng. Bắt buộc có cột **title**; "

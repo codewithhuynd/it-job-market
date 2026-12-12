@@ -148,3 +148,25 @@ def test_scraped_jobs_go_through_pipeline():
     row = conn.execute("SELECT city FROM jobs").fetchone()
     assert row["city"] == "TP.HCM"
     conn.close()
+
+def test_get_job_urls_limit_counts_only_new_links(monkeypatch):
+    sitemap = "".join(f"<url><loc>https://example.com/job/{i}</loc></url>" for i in range(5))
+    monkeypatch.setattr(scraper, "allowed_by_robots", lambda url: True)
+    monkeypatch.setattr(scraper.requests, "get", lambda url, **k: FakeResponse(sitemap))
+    stats = scraper.new_stats()
+    urls = scraper.get_job_urls("https://example.com/sitemap.xml", limit=2, delay=0,
+                                skip_urls={"https://example.com/job/0", "https://example.com/job/1"}, stats=stats)
+    assert urls == ["https://example.com/job/2", "https://example.com/job/3"]
+    assert stats["so_link_sitemap"] == 5 and stats["so_link_moi"] == 2
+
+
+def test_blocked_pages_are_counted_not_silently_dropped(monkeypatch):
+    monkeypatch.setattr(scraper, "allowed_by_robots", lambda url: True)
+    monkeypatch.setattr(scraper.requests, "get", lambda url, **k: FakeResponse("<html>Access denied</html>", 403))
+    progress = []
+    stats = scraper.new_stats()
+    jobs = scraper.scrape_job_pages(["https://example.com/a", "https://example.com/b"], delay=0,
+                                    on_progress=lambda d, t: progress.append(d), stats=stats)
+    assert jobs == []
+    assert stats["loi_tai_trang"] == 2 and "403" in stats["loi_mau"]
+    assert progress == [1, 2]
