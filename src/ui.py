@@ -1,24 +1,58 @@
+import os
+import threading
+
 import plotly.graph_objects as go
 import streamlit as st
 
 from src.auth import ensure_default_users
-from src.config import DB_PATH
+from src.config import DB_PATH, RAW_DIR
 from src.db.connection import get_conn, init_db
 from src.db.repository import JobRepository
 
 REMOTE_SOURCES = ("jobicy", "remotive")
 
 
-@st.cache_resource
-def get_connection():
-    if not DB_PATH.exists():
+_build_lock = threading.Lock()
+
+
+def raw_data_files():
+    files = list(RAW_DIR.glob("*.csv"))
+    files += list((RAW_DIR / "api").glob("*.json"))
+    files += list((RAW_DIR / "scrape").glob("*.json"))
+    return files
+
+
+def raw_data_is_newer():
+    db_time = DB_PATH.stat().st_mtime
+    return any(f.stat().st_mtime > db_time for f in raw_data_files())
+
+
+def sync_database():
+    if DB_PATH.exists() and not raw_data_is_newer():
+        return
+    with _build_lock:
+        first_time = not DB_PATH.exists()
+        if not first_time and not raw_data_is_newer():
+            return                                   
         from src.pipeline import build_database
-        with st.spinner("Đang tạo cơ sở dữ liệu lần đầu, vui lòng chờ..."):
+        message = "Đang tạo cơ sở dữ liệu lần đầu" if first_time else "Đang nạp dữ liệu mới"
+        with st.spinner(message + ", vui lòng chờ..."):
             build_database(verbose=False)
+        os.utime(DB_PATH)                          
+
+
+@st.cache_resource
+def _open_connection():
     conn = get_conn()
     init_db(conn)
     ensure_default_users(conn)
     return conn
+
+
+def get_connection():
+    # Kiểm tra ngoài cache_resource để mỗi lần dữ liệu mới được push lên đều được phát hiện.
+    sync_database()
+    return _open_connection()
 
 
 def get_repo():
@@ -73,7 +107,6 @@ def skill_color(category):
 
 
 def tint(hex_color, amount):
-    """Pha màu với trắng: amount = 0 giữ nguyên, amount = 1 thành trắng."""
     r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
     mix = [round(c + (255 - c) * amount) for c in (r, g, b)]
     return "#{:02X}{:02X}{:02X}".format(*mix)
